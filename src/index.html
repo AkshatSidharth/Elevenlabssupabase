@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ElevenLabs TTS — Supabase Streaming</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f0f0f;
+      color: #e5e5e5;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+
+    .card {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      border-radius: 16px;
+      padding: 2rem;
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    p.subtitle {
+      font-size: 0.875rem;
+      color: #888;
+      margin-top: -0.75rem;
+    }
+
+    label {
+      font-size: 0.8rem;
+      color: #aaa;
+      display: block;
+      margin-bottom: 0.4rem;
+    }
+
+    textarea {
+      width: 100%;
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 8px;
+      color: #e5e5e5;
+      font-size: 0.95rem;
+      padding: 0.75rem 1rem;
+      resize: vertical;
+      min-height: 110px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    textarea:focus { border-color: #555; }
+
+    .row {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    .field { flex: 1; }
+
+    input[type="text"] {
+      width: 100%;
+      background: #111;
+      border: 1px solid #333;
+      border-radius: 8px;
+      color: #e5e5e5;
+      font-size: 0.9rem;
+      padding: 0.6rem 0.9rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus { border-color: #555; }
+
+    button {
+      background: #fff;
+      color: #000;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 0.7rem 1.5rem;
+      cursor: pointer;
+      transition: opacity 0.2s;
+      width: 100%;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button:not(:disabled):hover { opacity: 0.85; }
+
+    .status {
+      font-size: 0.8rem;
+      color: #666;
+      min-height: 1.2em;
+    }
+    .status.error { color: #f87171; }
+    .status.success { color: #4ade80; }
+
+    audio {
+      width: 100%;
+      accent-color: #fff;
+      border-radius: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      margin-left: 0.5rem;
+      vertical-align: middle;
+    }
+    .badge.hit  { background: #14532d; color: #4ade80; }
+    .badge.miss { background: #1c1917; color: #a8a29e; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div>
+      <h1>ElevenLabs TTS</h1>
+      <p class="subtitle">Streaming + Supabase Storage caching</p>
+    </div>
+
+    <div>
+      <label for="text">Text to speak</label>
+      <textarea id="text" placeholder="Type something to convert to speech...">The first move is what sets everything in motion.</textarea>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="supabaseUrl">Supabase Function URL</label>
+        <input type="text" id="supabaseUrl" placeholder="https://xxxx.supabase.co/functions/v1/text-to-speech" />
+      </div>
+      <div class="field">
+        <label for="voiceId">Voice ID</label>
+        <input type="text" id="voiceId" value="JBFqnCBsd6RMkjVDRZzb" placeholder="JBFqnCBsd6RMkjVDRZzb" />
+      </div>
+    </div>
+
+    <button id="generateBtn" onclick="generate()">Generate Speech</button>
+
+    <div id="status" class="status"></div>
+
+    <audio id="player" controls style="display:none;"></audio>
+  </div>
+
+  <script>
+    async function generate() {
+      const text = document.getElementById('text').value.trim();
+      const voiceId = document.getElementById('voiceId').value.trim();
+      const supabaseUrl = document.getElementById('supabaseUrl').value.trim();
+      const btn = document.getElementById('generateBtn');
+      const status = document.getElementById('status');
+      const player = document.getElementById('player');
+
+      if (!text) {
+        setStatus('Please enter some text.', 'error');
+        return;
+      }
+
+      const baseUrl = supabaseUrl
+        || `http://127.0.0.1:54321/functions/v1/text-to-speech`;
+
+      const url = `${baseUrl}?text=${encodeURIComponent(text)}&voiceId=${encodeURIComponent(voiceId)}`;
+
+      btn.disabled = true;
+      setStatus('Generating...');
+      player.style.display = 'none';
+
+      try {
+        const res = await fetch(url);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: res.statusText }));
+          throw new Error(err.error || res.statusText);
+        }
+
+        const cacheHeader = res.headers.get('X-Cache');
+        const blob = await res.blob();
+        const audioUrl = URL.createObjectURL(blob);
+        player.src = audioUrl;
+        player.style.display = 'block';
+        player.play();
+
+        const badge = cacheHeader
+          ? `<span class="badge ${cacheHeader === 'HIT' ? 'hit' : 'miss'}">${cacheHeader}</span>`
+          : '';
+        setStatus(`Ready${badge}`, 'success');
+      } catch (err) {
+        setStatus(`Error: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function setStatus(msg, type) {
+      const el = document.getElementById('status');
+      el.innerHTML = msg;
+      el.className = 'status' + (type ? ` ${type}` : '');
+    }
+
+    // Allow Enter key shortcut (Ctrl/Cmd + Enter)
+    document.getElementById('text').addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') generate();
+    });
+  </script>
+</body>
+</html>

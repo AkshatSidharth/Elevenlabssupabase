@@ -1,0 +1,16 @@
+# Supabase
+.branches
+.temp
+.env
+supabase/functions/.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/settings.json
+.idea/
+
+# Node (if any frontend tooling added later)
+node_modules/
